@@ -5691,11 +5691,7 @@ impl Game<'_> {
             && let Some(m) = self.mobs.iter().find(|m| m.id == id)
         {
             let victim = self.mob_entity(m);
-            let direct = horizon_client::advancements::EntityView {
-                kind: kind.into(),
-                position: [p.position.x, p.position.y, p.position.z],
-                ..Default::default()
-            };
+            let direct = self.projectile_view(kind, p.position, |g| g.projectile_nbt(p));
             self.player_hit(&victim, "minecraft:thrown", Some(direct), amount);
         }
     }
@@ -6283,7 +6279,7 @@ impl Game<'_> {
         if let Hit::Block { pos, face, .. } = hit
             && face != [0; 3]
         {
-            self.target_block_hit(&ProjectileHitter::of(p), pos, at, face);
+            self.target_block_hit(&ProjectileHitter::of(p), Some(p), pos, at, face);
         }
         if let Hit::Entity {
             who: Who::Mob(id),
@@ -6605,16 +6601,13 @@ impl Game<'_> {
                                 let spectral = p.arrow.as_ref().is_some_and(|a| {
                                     &*a.pickup_item.item == "minecraft:spectral_arrow"
                                 });
-                                let direct = horizon_client::advancements::EntityView {
-                                    kind: if spectral {
-                                        "minecraft:spectral_arrow"
-                                    } else {
-                                        "minecraft:arrow"
-                                    }
-                                    .into(),
-                                    position: [p.position.x, p.position.y, p.position.z],
-                                    ..Default::default()
+                                let kind = if spectral {
+                                    "minecraft:spectral_arrow"
+                                } else {
+                                    "minecraft:arrow"
                                 };
+                                let direct =
+                                    self.projectile_view(kind, p.position, |g| g.projectile_nbt(p));
                                 self.player_hit(&victim, "minecraft:arrow", Some(direct), amount);
                             }
                             // AbstractArrow.onHitEntity: a piercing arrow adds what it
@@ -6848,11 +6841,8 @@ impl Game<'_> {
                             && let Some(m) = self.mobs.iter().find(|m| m.id == id)
                         {
                             let victim = self.mob_entity(m);
-                            let direct = horizon_client::advancements::EntityView {
-                                kind: t.id.into(),
-                                position: [p.position.x, p.position.y, p.position.z],
-                                ..Default::default()
-                            };
+                            let direct =
+                                self.projectile_view(t.id, p.position, |g| g.projectile_nbt(p));
                             self.player_hit(&victim, "minecraft:thrown", Some(direct), t.damage);
                         }
                     }
@@ -12221,6 +12211,9 @@ mod shulker_bullet_impact_tests;
 
 #[cfg(test)]
 mod loaded_arrow_shot_tests;
+
+#[cfg(test)]
+mod projectile_nbt_predicate_tests;
 
 #[cfg(test)]
 mod loaded_mob_arrow_permission_tests {
