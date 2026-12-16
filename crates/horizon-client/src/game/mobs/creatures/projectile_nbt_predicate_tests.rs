@@ -52,9 +52,9 @@ fn with_criteria(name: &str, criteria: &str, test: impl FnOnce(&mut Game<'_>)) {
 fn a_thrown_snowball_is_tested_by_its_saved_item() {
     let criteria = r#"
         "snowball": {"trigger": "minecraft:player_hurt_entity", "conditions": {"damage":
-            {"type": {"direct_entity": {"nbt": "{Item:{id:\"minecraft:snowball\"}}"}}}}},
+            {"type": {"direct_entity": {"minecraft:nbt": "{Item:{id:\"minecraft:snowball\"}}"}}}}},
         "egg": {"trigger": "minecraft:player_hurt_entity", "conditions": {"damage":
-            {"type": {"direct_entity": {"nbt": "{Item:{id:\"minecraft:egg\"}}"}}}}}"#;
+            {"type": {"direct_entity": {"minecraft:nbt": "{Item:{id:\"minecraft:egg\"}}"}}}}}"#;
     with_criteria("snowball", criteria, |game| {
         let zombie = game
             .res
@@ -89,9 +89,11 @@ fn a_thrown_snowball_is_tested_by_its_saved_item() {
 fn a_target_hit_tests_the_projectile_compound() {
     let criteria = r#"
         "snowball": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
-            {"nbt": "{Item:{id:\"minecraft:snowball\"}}"}}},
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{Item:{id:\"minecraft:snowball\"}}"}}}},
         "egg": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
-            {"nbt": "{Item:{id:\"minecraft:egg\"}}"}}}"#;
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{Item:{id:\"minecraft:egg\"}}"}}}}"#;
     with_criteria("target", criteria, |game| {
         let state = game
             .pack
