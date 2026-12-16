@@ -2565,9 +2565,11 @@ pub fn variant_index(s: Species, name: &str) -> u8 {
         Species::Axolotl => crate::entity_nbt::AXOLOTL_VARIANTS
             .iter()
             .position(|v| *v == name),
+        // Salmon.Variant.DEFAULT is medium.
         Species::Salmon => crate::entity_nbt::SALMON_SIZES
             .iter()
-            .position(|v| *v == name),
+            .position(|v| *v == name)
+            .or(Some(1)),
         // Horse.Variant and Llama.Variant, the coat colours their
         // `.../variant` components carry; a trader llama inherits the llama's.
         Species::Horse => super::equine::VARIANT_NAMES.iter().position(|v| *v == name),
@@ -2942,6 +2944,8 @@ mod tests {
                 assert_eq!(variant_index(species, &name), index, "{name}");
             }
         }
+        // Salmon.Variant.DEFAULT: an unknown size is medium.
+        assert_eq!(variant_index(Species::Salmon, "minecraft:huge"), 1);
     }
     /// `Horse.get(DataComponents.HORSE_VARIANT)` and
     /// `Llama.get(DataComponents.LLAMA_VARIANT)`: the coat colour a horse or a
