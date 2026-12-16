@@ -69,6 +69,30 @@ fn a_tick_criterion_tests_the_players_scores() {
     });
 }
 
+/// The condition written as a predicate file's bare id (`Holder<LootItemCondition>` by
+/// reference), alone on its trigger: the player's scores are read for it too.
+#[test]
+#[ignore = "daily"]
+fn a_criterion_naming_a_scores_predicate_by_id_reads_the_players_scores() {
+    let criteria = [(
+        "by_id",
+        "minecraft:tick",
+        json!({"player": "probe:scored"}),
+    )];
+    with_criteria("criterion-scores-by-id", &criteria, Vec3::new(0.5, 64.0, 0.5), |game| {
+        game.fns
+            .store
+            .predicates
+            .insert("probe:scored".into(), scores(json!({"probe": {"min": 2}})));
+        assert!(game.run_command("scoreboard objectives add probe dummy"));
+        game.tick_advancements();
+        assert!(!granted(game, "by_id"), "no score yet");
+        assert!(game.run_command("scoreboard players set @s probe 2"));
+        game.tick_advancements();
+        assert!(granted(game, "by_id"));
+    });
+}
+
 /// The same condition in a mob's `entity` condition reads the mob's scores, kept under its UUID.
 #[test]
 #[ignore = "daily"]

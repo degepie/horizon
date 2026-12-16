@@ -949,7 +949,7 @@ impl Game<'_> {
         let holder = match t {
             Target::Player => Some(self.acting_player_name().to_owned()),
             Target::Mob(id) => self
-                .known_resident_entity_uuid_at(self.dim.key(), id)
+                .try_known_resident_entity_uuid_at(self.dim.key(), id)
                 .or_else(|| self.persist.uuids.get(&id).copied())
                 .map(horizon_client::save::uuid_text),
             _ => None,

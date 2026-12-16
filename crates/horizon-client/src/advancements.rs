@@ -323,9 +323,10 @@ impl Tree {
     pub fn may_test_nbt(&self, trigger: &str) -> bool {
         self.nbt_triggers.contains(trigger)
     }
-    /// Index the triggers whose criteria name `entity_scores`, or a
-    /// `minecraft:reference` to a predicate file that might: the text is
-    /// searched, nothing is read.
+    /// Index the triggers whose criteria name `entity_scores`, or a predicate
+    /// file that might: a `minecraft:reference`, or a condition written as
+    /// the file's bare id. The text is searched first; a criterion it does
+    /// not settle is read for a bare id.
     pub fn index_scores(&mut self) {
         let keys = [
             "entity_scores\"",
@@ -336,6 +337,10 @@ impl Tree {
             .filter(|c| {
                 let json = c.conditions.json();
                 keys.iter().any(|k| json.contains(k))
+                    || c.conditions
+                        .read()
+                        .as_object()
+                        .is_some_and(|o| o.values().any(has_string_reference))
             })
             .map(|c| c.trigger.clone())
             .collect();

@@ -22,6 +22,9 @@ def _movement(movement):
     return _tick({'type': 'minecraft:entity_properties', 'entity': 'this', 'predicate': {'minecraft:movement': movement}})
 ADVANCEMENTS = {
     'h270:player_min2': _tick(PREDICATES['h270:min2']),
+    # The same condition named by the predicate file's bare id, alone on its trigger: LOCATION, read
+    # when the player's own tick count is a multiple of 20.
+    'h270:player_by_id': {'criteria': {'c': {'trigger': 'minecraft:location', 'conditions': {'player': 'h270:min2'}}}},
     'h270:player_missing': _tick({'type': 'minecraft:entity_scores', 'entity': 'this', 'scores': {'absent': {'min': 0}}}),
     'h270:still': _movement({'speed': {'max': 0}, 'horizontal_speed': {'max': 0}, 'fall_distance': {'max': 0}}),
     'h270:moving': _movement({'speed': {'min': 0.1}}),
@@ -100,6 +103,9 @@ def program():
             cmd(f'/advancement revoke @s only {advancement}', f'player-{label}-revoke-{advancement}', diagnostic=True)
         loop(f'player-{label}')
         criteria(f'player-{label}')
+    # Twenty more ticks: one LOCATION read, with the score at 2.
+    ops.append(dict(op='player_loop', label='player-location', n=20, expect_result=20, admission=True))
+    criteria('player-location')
     cmd('/scoreboard players reset @s pts', 'player-score-reset')
     for advancement in ADVANCEMENTS:
         cmd(f'/advancement revoke @s only {advancement}', f'player-cleanup-{advancement}', diagnostic=True)
