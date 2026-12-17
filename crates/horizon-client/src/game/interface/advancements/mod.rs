@@ -1089,6 +1089,9 @@ impl Game<'_> {
         at: Vec3,
         nbt: impl FnOnce(&mut Self) -> Option<horizon_core::nbt::Tag>,
     ) -> EntityView {
+        // The tree decides whether any criterion tests `nbt`: load it first,
+        // or the first hit after joining finds it empty and skips the compound.
+        self.load_advancements();
         let nbt = if self.adv.tree.tests_nbt() {
             nbt(self)
         } else {
