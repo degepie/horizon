@@ -2926,28 +2926,30 @@ def progression():
 
 
 def advancement_reward_fixtures(group_names):
+    # Every selected group's advancements, so a run of several groups installs all of them.
+    fixtures = {}
     if 'inventory changed components' in group_names:
         def sword(predicates):
             return {'criteria': {'held': {'trigger': 'minecraft:inventory_changed', 'conditions': {
                 'items': [{'items': 'minecraft:iron_sword', 'predicates': predicates}]}}}}
-        return {'h24861:worn': sword({'minecraft:damage': {'damage': 5}}),
-                'h24861:sharp': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:sharpness'}]}),
-                'h24861:smite': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:smite'}]})}
+        fixtures.update({'h24861:worn': sword({'minecraft:damage': {'damage': 5}}),
+                         'h24861:sharp': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:sharpness'}]}),
+                         'h24861:smite': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:smite'}]})})
     if 'crafting recipe priority' in group_names:
-        return {f'h295:{name}': {'criteria': {'crafted': {
-                    'trigger': 'minecraft:crafter_recipe_crafted', 'conditions': {'recipes': recipe}}}}
-                for name, recipe in [('custom_crafted', 'parity:aaa_star'), ('wrong_recipe', 'parity:zzz_star')]}
-    if 'advancement reward functions' not in group_names:
-        return {}
-    def advancement(function=None):
-        value = {'criteria': {'never': {'trigger': 'minecraft:impossible'}}}
-        if function is not None:
-            value['rewards'] = {'function': function}
-        return value
-    return {'h291:reward': advancement('h291:reward'),
-            'h291:no_function': advancement(),
-            'h291:missing_function': advancement('h291:missing'),
-            'h291:alias': advancement('h291_alias')}
+        fixtures.update({f'h295:{name}': {'criteria': {'crafted': {
+                             'trigger': 'minecraft:crafter_recipe_crafted', 'conditions': {'recipes': recipe}}}}
+                         for name, recipe in [('custom_crafted', 'parity:aaa_star'), ('wrong_recipe', 'parity:zzz_star')]})
+    if 'advancement reward functions' in group_names:
+        def advancement(function=None):
+            value = {'criteria': {'never': {'trigger': 'minecraft:impossible'}}}
+            if function is not None:
+                value['rewards'] = {'function': function}
+            return value
+        fixtures.update({'h291:reward': advancement('h291:reward'),
+                         'h291:no_function': advancement(),
+                         'h291:missing_function': advancement('h291:missing'),
+                         'h291:alias': advancement('h291_alias')})
+    return fixtures
 
 
 def function_return_fixtures(group_names):
