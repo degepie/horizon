@@ -136,3 +136,203 @@ fn no_nbt_criterion_builds_no_compound() {
         assert_eq!(view.nbt, None);
     });
 }
+
+/// A crit arrow flies into a target block: `TargetBlock.onProjectileHit` runs
+/// inside `super.onHitBlock`, before `AbstractArrow.onHitBlock` sticks the
+/// arrow and clears its crit, so `target_hit` sees it still flying.
+#[test]
+#[ignore = "daily"]
+fn an_arrow_on_a_target_is_tested_as_it_struck() {
+    let criteria = r#"
+        "flying": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{crit:1b,inGround:0b}"}}}},
+        "stuck": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{inGround:1b}"}}}}"#;
+    with_criteria("arrow-target", criteria, |game| {
+        let state = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:target")
+            .unwrap();
+        game.world.set(3, 64, 0, state).unwrap();
+        let mut arrow = Projectile::new(
+            ProjectileKind::Arrow {
+                base_damage: 2.0,
+                critical: true,
+                effect: None,
+            },
+            Vec3::new(0.5, 64.5, 0.5),
+            Some(Who::Player),
+        );
+        arrow.id = 300;
+        arrow.velocity = Vec3::new(1.5, 0.0, 0.0);
+        game.creatures.projectiles.push(arrow);
+        for _ in 0..4 {
+            game.tick_projectiles_now().unwrap();
+        }
+        assert_eq!(game.stats.get("custom", "minecraft:target_hit"), 1);
+        assert!(game.adv.progress.has(ID, "flying"));
+        assert!(!game.adv.progress.has(ID, "stuck"));
+        // The arrow itself has stuck all the same.
+        let stuck = game
+            .creatures
+            .projectiles
+            .iter()
+            .find(|p| p.id == 300)
+            .unwrap();
+        assert!(stuck.arrow.as_ref().unwrap().in_ground);
+        assert!(!stuck.critical());
+    });
+}
+
+/// A zombie at one health and the player's arrow that kills it, `crit` as given.
+fn arrow_kill(game: &mut Game<'_>, critical: bool) {
+    let zombie = game
+        .res
+        .mob_types()
+        .get("minecraft:zombie")
+        .unwrap()
+        .clone();
+    let mut m = Mob::new(91, zombie, Vec3::new(2.5, 64.0, 0.5), 0.0);
+    m.health = 1.0;
+    game.mobs.push(m);
+    let mut arrow = Projectile::new(
+        ProjectileKind::Arrow {
+            base_damage: 2.0,
+            critical,
+            effect: None,
+        },
+        Vec3::new(2.0, 64.9, 0.5),
+        Some(Who::Player),
+    );
+    arrow.id = 301;
+    arrow.velocity = Vec3::new(1.5, 0.0, 0.0);
+    game.projectile_hit(
+        &arrow,
+        Hit::Entity {
+            who: Who::Mob(91),
+            at: arrow.position,
+        },
+    )
+    .unwrap();
+}
+
+/// `player_killed_entity` is credited after the hit, from the mob's recorded
+/// damage: its `killing_blow.direct_entity` is still the arrow's compound as it hit.
+#[test]
+#[ignore = "daily"]
+fn a_kill_by_arrow_tests_the_arrow_compound() {
+    let criteria = r#"
+        "crit": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:nbt": "{crit:1b}"}}}},
+        "plain": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:nbt": "{crit:0b}"}}}}"#;
+    with_criteria("arrow-kill", criteria, |game| {
+        arrow_kill(game, true);
+        let m = game.mobs.iter().find(|m| m.id == 91).unwrap().clone();
+        assert!(!m.alive());
+        game.mob_died(&m);
+        assert_eq!(game.stats.get("custom", "minecraft:mob_kills"), 1);
+        assert!(game.adv.progress.has(ID, "crit"));
+        assert!(!game.adv.progress.has(ID, "plain"));
+    });
+}
+
+/// The compound belongs to the hit that is recorded: a later hit by anything
+/// else drops it, so a kill after it never reads an older arrow.
+#[test]
+#[ignore = "daily"]
+fn a_later_hit_drops_the_arrow_compound() {
+    let criteria = r#"
+        "crit": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:nbt": "{crit:1b}"}}}}"#;
+    with_criteria("arrow-stale", criteria, |game| {
+        arrow_kill(game, true);
+        let i = game.mobs.iter().position(|m| m.id == 91).unwrap();
+        assert!(game.mobs[i].last_direct_nbt.is_some());
+        // Revived and hurt again past the cooldown by a hit with no projectile.
+        game.mobs[i].health = 1.0;
+        game.mobs[i].invulnerable = 0;
+        game.mobs[i].invulnerable_time = 0;
+        let hurt = game.mobs[i].damage(
+            crate::game::entity::damage_level_of!(game, scoped),
+            5.0,
+            horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Generic),
+        );
+        assert!(hurt);
+        assert!(game.mobs[i].last_direct_nbt.is_none());
+    });
+}
+
+/// A projectile's compound carries its riders under `Passengers`, as
+/// `Entity.saveWithoutId` writes them, and `/data get` reads them once.
+#[test]
+#[ignore = "daily"]
+fn a_projectile_compound_carries_its_passengers() {
+    with_criteria("passengers", "", |game| {
+        game.set_allow_commands(true);
+        assert!(game.run_command(
+            "summon minecraft:snowball 0.5 70 0.5 {NoGravity:1b,Passengers:[{id:\"minecraft:armor_stand\",NoGravity:1b}]}"
+        ));
+        let p = game
+            .creatures
+            .projectiles
+            .iter()
+            .find(|p| p.kind == ProjectileKind::Snowball)
+            .unwrap()
+            .clone();
+        let riders = |tag: &horizon_core::nbt::Tag| match tag.get("Passengers") {
+            Some(horizon_core::nbt::Tag::List(list)) => list.len(),
+            _ => 0,
+        };
+        assert_eq!(riders(&game.projectile_nbt(&p).unwrap()), 1);
+        let data = game
+            .command_target_nbt(crate::game::commands::Target::Projectile(p.id))
+            .unwrap();
+        assert_eq!(riders(&data), 1);
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_landed_snowball_keeps_its_rider_for_the_target() {
+    let criteria = r#"
+        "stand": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{Passengers:[{id:\"minecraft:armor_stand\"}]}"}}}},
+        "pig": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{Passengers:[{id:\"minecraft:pig\"}]}"}}}}"#;
+    with_criteria("rider-target", criteria, |game| {
+        let state = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:target")
+            .unwrap();
+        game.world.set(3, 64, 0, state).unwrap();
+        game.set_allow_commands(true);
+        assert!(game.run_command(
+            "summon minecraft:snowball 0.5 64.5 0.5 {NoGravity:1b,Motion:[1.0d,0d,0d],Passengers:[{id:\"minecraft:armor_stand\",Marker:1b,NoGravity:1b}]}"
+        ));
+        // The player's throw: `TargetBlock` credits only a player's projectile.
+        let index = game
+            .creatures
+            .projectiles
+            .iter()
+            .position(|p| p.kind == ProjectileKind::Snowball)
+            .unwrap();
+        game.creatures.projectiles.update(index, |p| {
+            p.owner = Some(Who::Player);
+        });
+        for _ in 0..4 {
+            game.tick_projectiles_now().unwrap();
+        }
+        assert_eq!(game.stats.get("custom", "minecraft:target_hit"), 1);
+        assert!(game.adv.progress.has(ID, "stand"));
+        assert!(!game.adv.progress.has(ID, "pig"));
+    });
+}
