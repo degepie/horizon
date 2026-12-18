@@ -424,11 +424,8 @@ impl Game<'_> {
         if let Tag::Compound(map) = &mut tag {
             map.remove(&"Rotation".into());
             map.remove(&"fall_distance".into());
-            let fire = h
-                .base
-                .fire_ticks
-                .clamp(i32::from(i16::MIN), i32::from(i16::MAX));
-            map.insert("Fire".into(), Tag::Short(fire as i16));
+            // `(short) remainingFireTicks`: the cast wraps, as for the other projectiles.
+            map.insert("Fire".into(), Tag::Short(h.base.fire_ticks as i16));
             map.insert("OnGround".into(), Tag::Byte(i8::from(h.on_ground)));
             map.insert(
                 "Invulnerable".into(),

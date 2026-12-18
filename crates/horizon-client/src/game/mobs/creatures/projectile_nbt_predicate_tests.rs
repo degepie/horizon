@@ -188,6 +188,59 @@ fn an_arrow_on_a_target_is_tested_as_it_struck() {
     });
 }
 
+/// An arrow that strikes a target on its first tick: the rest of that tick
+/// (`Projectile.tick`'s `hasBeenShot`, `Entity.baseTick`'s fire countdown)
+/// runs after `stepMoveAndHit` in vanilla, so the target sees neither.
+#[test]
+#[ignore = "daily"]
+fn a_target_sees_the_arrow_before_its_tick_ends() {
+    let criteria = r#"
+        "fresh": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{HasBeenShot:0b,Fire:100s}"}}}},
+        "ticked": {"trigger": "minecraft:target_hit", "conditions": {"projectile":
+            {"type": "minecraft:entity_properties", "entity": "this",
+             "predicate": {"minecraft:nbt": "{HasBeenShot:1b}"}}}}"#;
+    with_criteria("arrow-first-tick", criteria, |game| {
+        let state = game
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:target")
+            .unwrap();
+        game.world.set(3, 64, 0, state).unwrap();
+        let mut arrow = Projectile::new(
+            ProjectileKind::Arrow {
+                base_damage: 2.0,
+                critical: false,
+                effect: None,
+            },
+            Vec3::new(1.5, 64.5, 0.5),
+            Some(Who::Player),
+        );
+        arrow.id = 303;
+        arrow.velocity = Vec3::new(1.6, 0.0, 0.0);
+        arrow.arrow.as_mut().unwrap().fire_ticks = 100;
+        game.creatures.projectiles.push(arrow);
+        game.tick_projectiles_now().unwrap();
+        assert_eq!(game.stats.get("custom", "minecraft:target_hit"), 1);
+        assert!(game.adv.progress.has(ID, "fresh"));
+        assert!(!game.adv.progress.has(ID, "ticked"));
+        // The arrow itself has finished its tick all the same.
+        let a = game
+            .creatures
+            .projectiles
+            .iter()
+            .find(|p| p.id == 303)
+            .unwrap()
+            .arrow
+            .as_ref()
+            .unwrap();
+        assert!(a.has_been_shot);
+        assert_eq!(a.fire_ticks, 99);
+    });
+}
+
 /// A zombie at one health and the player's arrow that kills it, `crit` as given.
 fn arrow_kill(game: &mut Game<'_>, critical: bool) {
     let zombie = game
@@ -199,6 +252,11 @@ fn arrow_kill(game: &mut Game<'_>, critical: bool) {
     let mut m = Mob::new(91, zombie, Vec3::new(2.5, 64.0, 0.5), 0.0);
     m.health = 1.0;
     game.mobs.push(m);
+    shoot_zombie(game, 301, critical);
+}
+
+/// The player's arrow `id` (`crit` as given) lands on zombie 91.
+fn shoot_zombie(game: &mut Game<'_>, id: u32, critical: bool) {
     let mut arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -208,7 +266,7 @@ fn arrow_kill(game: &mut Game<'_>, critical: bool) {
         Vec3::new(2.0, 64.9, 0.5),
         Some(Who::Player),
     );
-    arrow.id = 301;
+    arrow.id = id;
     arrow.velocity = Vec3::new(1.5, 0.0, 0.0);
     game.projectile_hit(
         &arrow,
@@ -241,29 +299,39 @@ fn a_kill_by_arrow_tests_the_arrow_compound() {
     });
 }
 
-/// The compound belongs to the hit that is recorded: a later hit by anything
-/// else drops it, so a kill after it never reads an older arrow.
+/// The compound belongs to the hit that is recorded: a crit arrow that only
+/// wounds, then a plain one that kills, and the killing blow is the plain one.
 #[test]
 #[ignore = "daily"]
-fn a_later_hit_drops_the_arrow_compound() {
+fn the_killing_arrow_is_tested_not_an_earlier_one() {
     let criteria = r#"
         "crit": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
-            {"direct_entity": {"minecraft:nbt": "{crit:1b}"}}}}"#;
-    with_criteria("arrow-stale", criteria, |game| {
-        arrow_kill(game, true);
+            {"direct_entity": {"minecraft:nbt": "{crit:1b}"}}}},
+        "plain": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:nbt": "{crit:0b}"}}}}"#;
+    with_criteria("arrow-later", criteria, |game| {
+        let zombie = game
+            .res
+            .mob_types()
+            .get("minecraft:zombie")
+            .unwrap()
+            .clone();
+        game.mobs
+            .push(Mob::new(91, zombie, Vec3::new(2.5, 64.0, 0.5), 0.0));
+        shoot_zombie(game, 301, true);
         let i = game.mobs.iter().position(|m| m.id == 91).unwrap();
-        assert!(game.mobs[i].last_direct_nbt.is_some());
-        // Revived and hurt again past the cooldown by a hit with no projectile.
+        assert!(game.mobs[i].alive());
+        // Past the hurt cooldown, and one health left for the second arrow.
         game.mobs[i].health = 1.0;
         game.mobs[i].invulnerable = 0;
         game.mobs[i].invulnerable_time = 0;
-        let hurt = game.mobs[i].damage(
-            crate::game::entity::damage_level_of!(game, scoped),
-            5.0,
-            horizon_client::mobs::Damage::of(horizon_client::mobs::DamageKind::Generic),
-        );
-        assert!(hurt);
-        assert!(game.mobs[i].last_direct_nbt.is_none());
+        shoot_zombie(game, 302, false);
+        let m = game.mobs.iter().find(|m| m.id == 91).unwrap().clone();
+        assert!(!m.alive());
+        game.mob_died(&m);
+        assert_eq!(game.stats.get("custom", "minecraft:mob_kills"), 1);
+        assert!(game.adv.progress.has(ID, "plain"));
+        assert!(!game.adv.progress.has(ID, "crit"));
     });
 }
 

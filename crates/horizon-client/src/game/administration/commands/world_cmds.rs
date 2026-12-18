@@ -366,6 +366,12 @@ impl Game<'_> {
             };
             attack.player_uuid = self.player_uuid_of(guest);
         }
+        // A projectile named as the direct entity lends its compound as a shot one does.
+        if let Some(shot @ (Target::Projectile(_) | Target::Trident(_))) = by {
+            attack.direct_nbt = self
+                .predicate_nbt(|g| g.command_target_nbt(shot))
+                .map(std::sync::Arc::new);
+        }
         self.with_attack(attack, |g| {
             g.hurt_target_from_source(target, amount, ty, by, cause, from)
         })

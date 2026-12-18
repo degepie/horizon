@@ -2163,6 +2163,8 @@ impl Game<'_> {
                         Some(horizon_client::advancements::EntityView {
                             kind: kind.clone(),
                             position: d.from.unwrap_or_default(),
+                            // `/damage … by` a projectile: the compound its attack lent.
+                            nbt: m.last_direct_nbt.as_deref().cloned(),
                             ..Default::default()
                         })
                     };

@@ -236,7 +236,10 @@ pub struct ArrowState {
 }
 /// An arrow as `BlockState.onProjectileHit` sees it: still at the point it
 /// hit, with its flight's motion, crit, pierce level and sound, not yet in
-/// the ground ([`ArrowState::before_block_hit`]).
+/// the ground ([`ArrowState::before_block_hit`]). Nor has the rest of the
+/// tick run: `Projectile.tick`'s `hasBeenShot` and `Entity.baseTick`'s fire
+/// countdown and lava fall damping come after `stepMoveAndHit` in vanilla,
+/// after the hit here too, but before the game reads the target block.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BeforeBlockHit {
     position: Vec3,
@@ -246,6 +249,9 @@ pub struct BeforeBlockHit {
     shake: i32,
     crossbow_hit_sound: bool,
     pierce: u8,
+    has_been_shot: bool,
+    fire_ticks: i32,
+    fall_distance: f64,
 }
 /// The arrow `p` as its block hit this tick found it, before
 /// `AbstractArrow.onHitBlock` stuck it: what a target block's `target_hit`
@@ -263,6 +269,9 @@ pub fn before_block_hit(p: &Projectile) -> std::borrow::Cow<'_, Projectile> {
         a.shake = b.shake;
         a.crossbow_hit_sound = b.crossbow_hit_sound;
         a.pierce = b.pierce;
+        a.has_been_shot = b.has_been_shot;
+        a.fire_ticks = b.fire_ticks;
+        a.fall_distance = b.fall_distance;
         a.before_block_hit = None;
     }
     std::borrow::Cow::Owned(struck)
@@ -1294,6 +1303,9 @@ impl Ticker<'_, '_, '_, '_> {
                 shake: self.st.shake,
                 crossbow_hit_sound: self.st.crossbow_hit_sound,
                 pierce: self.st.pierce,
+                has_been_shot: self.st.has_been_shot,
+                fire_ticks: self.st.fire_ticks,
+                fall_distance: self.st.fall_distance,
             }));
         }
         if !self.client
