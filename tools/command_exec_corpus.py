@@ -2121,6 +2121,7 @@ def items_and_loot():
         cmd('/give @s minecraft:potion[minecraft:potion_contents={potion:"minecraft:swiftness"}] 2'),
         cmd('/give @s minecraft:air'),
         cmd('/give @s minecraft:stone 6401'),
+        cmd('/give @s minecraft:stone[minecraft:custom_name="Shiny"] 6401'),
         cmd('/clear @s #minecraft:logs'),
         cmd('/clear @s *[minecraft:custom_data]'),
         cmd('/clear @s'),
@@ -2675,6 +2676,24 @@ def world_misc():
         cmd('/fill 0 210 0 2 212 2 minecraft:glass keep'),
         cmd('/fill 0 210 0 2 212 2 minecraft:dirt replace #minecraft:base_stone_overworld'),
         cmd('/fill 0 210 0 2 212 2 minecraft:air strict'),
+        # CloneCommands' final neighbour pass (not its placement order)
+        # primes a cloned TNT beside a cloned powered wire: the destination
+        # torch and wire are in place, the TNT block is gone and its primed
+        # entity is there.
+        cmd('/setblock 0 212 0 minecraft:stone strict'),
+        cmd('/setblock 1 212 0 minecraft:stone strict'),
+        cmd('/setblock 2 212 0 minecraft:stone strict'),
+        cmd('/setblock 0 213 0 minecraft:redstone_torch strict'),
+        cmd('/setblock 1 213 0 minecraft:redstone_wire[power=15] strict'),
+        cmd('/setblock 2 213 0 minecraft:tnt strict'),
+        cmd('/clone 0 212 0 2 213 0 10 212 0'),
+        cmd('/execute if block 10 213 0 minecraft:redstone_torch', expect_result=1),
+        cmd('/execute if block 11 213 0 minecraft:redstone_wire[power=15]', expect_result=1),
+        cmd('/execute if block 12 213 0 minecraft:air', expect_result=1),
+        cmd('/execute if entity @e[type=minecraft:tnt,x=12,y=213,z=0,distance=..2.0,limit=1]', expect_result=1),
+        *setup('/kill @e[type=minecraft:tnt]',
+               '/fill 0 212 0 2 213 0 minecraft:air',
+               '/fill 10 212 0 12 213 0 minecraft:air'),
         # A connected server loads more terrain than the oracle's 5x5 core.
         # Keep the far corner unambiguously unloaded in both executions.
         cmd('/fill 0 210 0 1000 300 1000 minecraft:stone'),
@@ -2940,6 +2959,13 @@ def advancement_reward_fixtures(group_names):
                 'minecraft:entity_type': 'minecraft:arrow', 'minecraft:nbt': nbt}}}})
         fixtures.update({'h24865:snow_target': target('snowball'), 'h24865:egg_target': target('egg'),
                          'h24865:crit': arrow('{crit:1b}'), 'h24865:pick2': arrow('{pickup:2b}')})
+    if 'inventory changed components' in group_names:
+        def sword(predicates):
+            return {'criteria': {'held': {'trigger': 'minecraft:inventory_changed', 'conditions': {
+                'items': [{'items': 'minecraft:iron_sword', 'predicates': predicates}]}}}}
+        fixtures.update({'h24861:worn': sword({'minecraft:damage': {'damage': 5}}),
+                         'h24861:sharp': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:sharpness'}]}),
+                         'h24861:smite': sword({'minecraft:enchantments': [{'enchantments': 'minecraft:smite'}]})})
     if 'crafting recipe priority' in group_names:
         fixtures.update({f'h295:{name}': {'criteria': {'crafted': {
                              'trigger': 'minecraft:crafter_recipe_crafted', 'conditions': {'recipes': recipe}}}}
@@ -7161,6 +7187,26 @@ def projectile_nbt_predicates():
     return ops + setup('/kill @e[type=!player]', '/setblock 6 210 4 air')
 
 
+def inventory_changed_components():
+    """`InventoryChangeTrigger` through `AbstractContainerMenu.triggerSlotListeners`: a slot whose stack no longer
+    `ItemStack.matches` fires, so a change of the damage alone, or of a component alone, is checked again (#24861).
+    The smite criterion is the negative control."""
+    def granted(advancement, done):
+        sign = 'if' if done else 'unless'
+        return cmd(f'/execute {sign} entity @s[advancements={{{advancement}=true}}]', expect_result=1)
+    ops = setup('/tp @s 8.5 230 8.5 0 0', '/clear @s')
+    for advancement in ('h24861:worn', 'h24861:sharp', 'h24861:smite'):
+        ops += setup('/advancement revoke @s only ' + advancement)
+    steps = [('iron_sword', False, False),
+             ('iron_sword[damage=5]', True, False),
+             ('iron_sword[damage=5,enchantments={sharpness:1}]', True, True)]
+    for stack, worn, sharp in steps:
+        ops += [cmd('/item replace entity @s hotbar.0 with ' + stack), {'op': 'tick', 'n': 2},
+                cmd('/execute if items entity @s hotbar.0 minecraft:iron_sword', expect_result=1),
+                granted('h24861:worn', worn), granted('h24861:sharp', sharp), granted('h24861:smite', False)]
+    return ops + setup('/clear @s')
+
+
 def advancement_reward_functions():
     """Function-only impossible advancements isolate reward dispatch from triggers and XP/loot."""
     ops = setup('/forceload add 0 0 15 15', '/setblock 8 229 8 stone',
@@ -8501,6 +8547,7 @@ ISOLATED_ITEM_COUNT = frozenset({'item count predicate'})
 ISOLATED_SHULKER_LOCK = frozenset({'shulker external lock drop'})
 ISOLATED_POT_HOPPER = frozenset({'hopper pot saved slot'})
 ISOLATED_GROUPS = ISOLATED_REINFORCEMENTS | ISOLATED_RECIPES | ISOLATED_WOLF_ANGER | ISOLATED_FRAME_MAPS | ISOLATED_SPECTRAL_DURATION | ISOLATED_PICKUP_SAVE | ISOLATED_ORB_UUID | ISOLATED_STAND_FALL | ISOLATED_MAP_CRAFTING | ISOLATED_MACRO_TYPE | ISOLATED_ITEM_HEALTH | ISOLATED_POTION_ICONS | ISOLATED_JUKEBOX_CLOCK | ISOLATED_FUNCTION_FEEDBACK | ISOLATED_SEED_SYNC | ISOLATED_EFFECTIVE_PRESENCE | ISOLATED_BOAT_TREE | ISOLATED_GUEST_CLOSE | ISOLATED_POT_HOPPER | ISOLATED_ITEM_COUNT | ISOLATED_SHULKER_LOCK
+ISOLATED_GROUPS |= frozenset({'template sources'})
 
 
 def vehicle_fall_clip():
@@ -9170,6 +9217,7 @@ def groups():
         ('bell server glow', bell_server_glow()),
         ('advancement reward functions', advancement_reward_functions()),
         ('projectile nbt predicates', projectile_nbt_predicates()),
+        ('inventory changed components', inventory_changed_components()),
         ('named weather predicates', named_weather_predicates()),
         ('named smoke predicates', named_smoke_predicates()),
         ('mining_efficiency_9021', mining_efficiency_9021()),
