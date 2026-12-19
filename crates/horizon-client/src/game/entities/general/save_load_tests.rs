@@ -351,7 +351,7 @@ fn a_landed_projectile_saves_its_general_rider_once() {
             .iter()
             .position(|p| p.kind == ProjectileKind::Snowball)
             .unwrap();
-        let snowball = game.creatures.projectiles.iter().nth(index).unwrap().id;
+        let snowball = game.creatures.projectiles.get(index).unwrap().id;
         // The link `load_passengers` makes for a rider of a saved vehicle.
         game.link_loaded_passenger(robot, snowball);
         let landed = game.creatures.projectiles.remove(index);

@@ -407,10 +407,9 @@ fn a_landed_snowball_keeps_its_rider_for_the_target() {
 
 fn passenger_kinds(tag: &horizon_core::nbt::Tag) -> Vec<String> {
     match tag.get("Passengers") {
-        Some(horizon_core::nbt::Tag::List(list)) => list
-            .iter()
-            .filter_map(|p| crate::entity_nbt::kind(p))
-            .collect(),
+        Some(horizon_core::nbt::Tag::List(list)) => {
+            list.iter().filter_map(crate::entity_nbt::kind).collect()
+        }
         _ => Vec::new(),
     }
 }
