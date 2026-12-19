@@ -131,33 +131,38 @@ impl Game<'_> {
     }
 
     /// `put_mob_passengers` for a projectile whose hit lands after it has left
-    /// the level's list (`Projectile.onHit` runs before the discard). Its mob
-    /// riders are found by their mount; the others keep their saved slots,
-    /// though their vehicle no longer counts as present.
+    /// the level's list (`Projectile.onHit` runs before the discard). Its
+    /// vehicle no longer counts as present, so its riders are walked from the
+    /// saved slots in boarding order, then the ones only the mount indexes
+    /// know follow; each rider is written once.
     pub(in crate::game) fn put_landed_projectile_passengers(&mut self, tag: &mut Tag, id: u32) {
-        self.put_mob_passengers(tag, id);
         if self.level_entity(id as i32).is_some() {
+            self.put_mob_passengers(tag, id);
             return;
         }
-        let riders: Vec<u32> = self
-            .persist
-            .passenger_slots
-            .get(&id)
-            .into_iter()
-            .flatten()
-            .filter_map(|slot| match slot {
-                PassengerSlot::Live(rider) => Some(*rider),
-                PassengerSlot::Saved(_) => None,
-            })
-            .filter(|&rider| {
-                self.mob_object(rider).is_none() && self.passenger_object_vehicle(rider).is_none()
-            })
-            .collect();
-        let bodies = riders
-            .into_iter()
-            .filter_map(|rider| self.saved_passenger_body(rider))
-            .collect();
-        super::add_passengers(tag, bodies);
+        let mut seen = std::collections::HashSet::new();
+        let mut slots = Vec::new();
+        for slot in self.persist.passenger_slots.get(&id).cloned().unwrap_or_default() {
+            match slot {
+                PassengerSlot::Live(rider) => {
+                    let aboard = self
+                        .passenger_object_vehicle(rider)
+                        .is_none_or(|vehicle| vehicle == id);
+                    if aboard && seen.insert(rider) {
+                        slots.push(PassengerSlot::Live(rider));
+                    }
+                }
+                saved => slots.push(saved),
+            }
+        }
+        for slot in self.ordered_passenger_slots(id) {
+            if let PassengerSlot::Live(rider) = slot
+                && seen.insert(rider)
+            {
+                slots.push(PassengerSlot::Live(rider));
+            }
+        }
+        self.put_passenger_slots(tag, slots);
     }
 
     pub(in crate::game) fn ordered_live_passengers(&self, vehicle: u32) -> Vec<u32> {

@@ -404,3 +404,106 @@ fn a_landed_snowball_keeps_its_rider_for_the_target() {
         assert!(!game.adv.progress.has(ID, "pig"));
     });
 }
+
+fn passenger_kinds(tag: &horizon_core::nbt::Tag) -> Vec<String> {
+    match tag.get("Passengers") {
+        Some(horizon_core::nbt::Tag::List(list)) => list
+            .iter()
+            .filter_map(|p| crate::entity_nbt::kind(p))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A trident out of the list for its own tick still saves a non-mob rider.
+#[test]
+#[ignore = "daily"]
+fn a_landed_trident_keeps_its_armor_stand_rider() {
+    with_criteria("trident-rider", "", |game| {
+        game.set_allow_commands(true);
+        assert!(game.run_command(
+            "summon minecraft:trident 0.5 70 0.5 {NoGravity:1b,Passengers:[{id:\"minecraft:armor_stand\",NoGravity:1b}]}"
+        ));
+        let t = game.tridents.remove(0);
+        let tag = game.trident_nbt(&t, [0, 0, 0, 7]);
+        assert_eq!(passenger_kinds(&tag), ["minecraft:armor_stand"]);
+    });
+}
+
+/// `/damage <dragon> … minecraft:arrow by <snowball>`: the killing blow's direct
+/// entity is the snowball the command named (`DamageSource.getDirectEntity`),
+/// not an arrow derived from the damage type, and carries the snowball's compound.
+#[test]
+#[ignore = "daily"]
+fn a_dragon_killed_by_damage_by_a_snowball_has_a_snowball_direct_entity() {
+    let criteria = r#"
+        "snowball": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:entity_type": "minecraft:snowball",
+                               "minecraft:nbt": "{Item:{id:\"minecraft:snowball\"}}"}}}},
+        "arrow": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:entity_type": "minecraft:arrow"}}}}"#;
+    with_criteria("dragon-direct", criteria, |game| {
+        game.set_allow_commands(true);
+        game.spawn_remote_dragon(601, [1.0, 80.0, 1.0], 0.0);
+        game.dragon.as_mut().unwrap().health = 1.0;
+        assert!(game.run_command("summon minecraft:snowball 0.5 70 0.5 {NoGravity:1b}"));
+        assert!(game.run_command(
+            "damage @e[type=minecraft:ender_dragon,limit=1] 1000 minecraft:arrow by @e[type=minecraft:snowball,limit=1] from @s"
+        ));
+        assert_eq!(game.stats.get("custom", "minecraft:mob_kills"), 1);
+        assert!(game.adv.progress.has(ID, "snowball"));
+        assert!(!game.adv.progress.has(ID, "arrow"));
+    });
+}
+
+/// A landed projectile lists its riders in boarding order, mob and non-mob
+/// alike, as `Entity.saveWithoutId` walks `getPassengers`.
+#[test]
+#[ignore = "daily"]
+fn a_landed_projectile_lists_mixed_riders_in_boarding_order() {
+    with_criteria("rider-order", "", |game| {
+        game.set_allow_commands(true);
+        assert!(game.run_command(
+            "summon minecraft:snowball 0.5 70 0.5 {NoGravity:1b,Passengers:[{id:\"minecraft:armor_stand\",NoGravity:1b},{id:\"minecraft:pig\",NoAI:1b}]}"
+        ));
+        let index = game
+            .creatures
+            .projectiles
+            .iter()
+            .position(|p| p.kind == ProjectileKind::Snowball)
+            .unwrap();
+        let landed = game.creatures.projectiles.remove(index);
+        assert_eq!(
+            passenger_kinds(&game.projectile_nbt(&landed).unwrap()),
+            ["minecraft:armor_stand", "minecraft:pig"]
+        );
+    });
+}
+
+/// `/damage <dragon> … minecraft:explosion` without `by` has no direct entity
+/// (`new DamageSource(type)`): no end crystal is derived from the damage type.
+/// (A body hit by a non-explosion type without a player never lands, so an
+/// arrow cannot kill this way.)
+#[test]
+#[ignore = "daily"]
+fn a_dragon_killed_by_damage_without_by_has_no_direct_entity() {
+    let criteria = r#"
+        "crystal": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"direct_entity": {"minecraft:entity_type": "minecraft:end_crystal"}}}},
+        "none": {"trigger": "minecraft:player_killed_entity", "conditions": {"killing_blow":
+            {"is_direct": true}}}"#;
+    with_criteria("dragon-no-by", criteria, |game| {
+        game.set_allow_commands(true);
+        game.spawn_remote_dragon(601, [1.0, 80.0, 1.0], 0.0);
+        game.dragon.as_mut().unwrap().health = 50.0;
+        // The player wounds it first, so the kill is theirs.
+        assert!(game.run_command(
+            "damage @e[type=minecraft:ender_dragon,limit=1] 1 minecraft:generic by @s"
+        ));
+        assert!(game.run_command(
+            "damage @e[type=minecraft:ender_dragon,limit=1] 1000 minecraft:explosion"
+        ));
+        assert_eq!(game.stats.get("custom", "minecraft:mob_kills"), 1);
+        assert!(!game.adv.progress.has(ID, "crystal"));
+    });
+}

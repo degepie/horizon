@@ -437,6 +437,18 @@ impl Game<'_> {
         attack
     }
 
+    /// `DamageSource.getDirectEntity` of `/damage ... by`: the type of the `by`
+    /// entity (`Some(None)`: no direct entity). `None` when it has no type.
+    fn command_direct_type(&self, by: Option<Target>) -> Option<Option<String>> {
+        match by {
+            None => Some(None),
+            Some(t) => {
+                let ty = self.target_type(t);
+                (!ty.is_empty()).then_some(Some(ty))
+            }
+        }
+    }
+
     fn hurt_target_from_source(
         &mut self,
         target: Target,
@@ -531,13 +543,7 @@ impl Game<'_> {
                 };
                 // `DamageSource.getDirectEntity`: the command's `by` entity, which the
                 // damage type cannot name (`/damage ... trident by @s` has a player direct).
-                let direct_type = match by {
-                    None => Some(None),
-                    Some(t) => {
-                        let ty = self.target_type(t);
-                        (!ty.is_empty()).then_some(Some(ty))
-                    }
-                };
+                let direct_type = self.command_direct_type(by);
                 // Keep the source in scope across the replaceable mob damage call.
                 let previous_bullet_damage =
                     std::mem::replace(&mut self.command_damage_by_shulker_bullet, bullet);
@@ -579,17 +585,27 @@ impl Game<'_> {
             Target::Boat(_) | Target::Cart(_) => {
                 self.command_damage_vehicle(target, amount, ty, by, cause.or(by), from)
             }
-            Target::Dragon(id) => self.command_damage_dragon(
-                id,
-                amount,
-                ty,
-                Self::damage_kind(&self.health_resources.damage, ty),
-                (
-                    by,
-                    cause.or(by),
-                    from.map(|[x, y, z]| horizon_core::geometry::Vec3::new(x, y, z)),
-                ),
-            ),
+            Target::Dragon(id) => {
+                // `DamageSource.getDirectEntity`: the command's `by` entity.
+                let direct_type = self.command_direct_type(by);
+                let previous = std::mem::replace(
+                    &mut self.fight.command_direct,
+                    direct_type.map(|ty| (ty, from)),
+                );
+                let hurt = self.command_damage_dragon(
+                    id,
+                    amount,
+                    ty,
+                    Self::damage_kind(&self.health_resources.damage, ty),
+                    (
+                        by,
+                        cause.or(by),
+                        from.map(|[x, y, z]| horizon_core::geometry::Vec3::new(x, y, z)),
+                    ),
+                );
+                self.fight.command_direct = previous;
+                hurt
+            }
             Target::Crystal(id) => self.command_damage_crystal(
                 id,
                 ty,

@@ -233,7 +233,7 @@ impl Game<'_> {
         uuid: [i32; 4],
     ) -> Tag {
         let mut tag = self.trident_body_nbt(t, uuid);
-        self.put_mob_passengers(&mut tag, t.id);
+        self.put_landed_projectile_passengers(&mut tag, t.id);
         tag
     }
     /// [`Self::trident_nbt`] without the riders.
